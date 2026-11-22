@@ -1,0 +1,19 @@
+---
+- name: Test connectivity to Docker Swarm VMs
+  hosts: all
+  gather_facts: true
+
+  tasks:
+
+    - name: Display hostname
+      ansible.builtin.debug:
+        msg: "Connected to {{ inventory_hostname }}"
+
+    - name: Display operating system
+      ansible.builtin.debug:
+        msg: "{{ ansible_distribution }} {{ ansible_distribution_version }}"
+
+    - name: Check Python
+      ansible.builtin.command:
+        cmd: python3 --version
+      changed_when: false
