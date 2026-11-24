@@ -1,0 +1,16 @@
+---
+registry_container_name: docker-registry
+
+registry_image: registry:2
+
+registry_port: 5000
+
+registry_host: "192.168.56.10"
+
+registry_address: "{{ registry_host }}:{{ registry_port }}"
+
+registry_data_directory: /srv/docker-registry
+
+registry_container_data_directory: /var/lib/registry
+
+registry_restart_policy: unless-stopped

@@ -1,0 +1,97 @@
+---
+# ==========================================
+# 1. CREATE PERSISTENT STORAGE
+# ==========================================
+
+- name: Create registry storage directory
+  ansible.builtin.file:
+    path: "{{ registry_data_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+
+# ==========================================
+# 2. PULL REGISTRY IMAGE
+# ==========================================
+
+- name: Pull Docker Registry image
+  ansible.builtin.command:
+    cmd: docker pull {{ registry_image }}
+  register: registry_pull
+  changed_when: "'Downloaded newer image' in registry_pull.stdout or 'Pull complete' in registry_pull.stdout"
+
+
+# ==========================================
+# 3. CHECK EXISTING CONTAINER
+# ==========================================
+
+- name: Check whether registry container exists
+  ansible.builtin.command:
+    cmd: docker container inspect {{ registry_container_name }}
+  register: registry_container_check
+  failed_when: false
+  changed_when: false
+
+
+# ==========================================
+# 4. CREATE REGISTRY IF MISSING
+# ==========================================
+
+- name: Create private Docker Registry
+  ansible.builtin.command:
+    cmd: >
+      docker run -d
+      --name {{ registry_container_name }}
+      --restart {{ registry_restart_policy }}
+      -p {{ registry_port }}:5000
+      -v {{ registry_data_directory }}:{{ registry_container_data_directory }}
+      {{ registry_image }}
+  when: registry_container_check.rc != 0
+  changed_when: true
+
+
+# ==========================================
+# 5. ENSURE REGISTRY IS RUNNING
+# ==========================================
+
+- name: Check registry container state
+  ansible.builtin.command:
+    cmd: docker inspect --format={{ '{{' }}.State.Running{{ '}}' }} {{ registry_container_name }}
+  register: registry_state
+  failed_when: false
+  changed_when: false
+
+- name: Start registry if stopped
+  ansible.builtin.command:
+    cmd: docker start {{ registry_container_name }}
+  when: registry_state.stdout != "true"
+  changed_when: true
+
+
+# ==========================================
+# 6. WAIT FOR REGISTRY
+# ==========================================
+
+- name: Wait for Docker Registry
+  ansible.builtin.uri:
+    url: "http://{{ registry_address }}/v2/"
+    method: GET
+    status_code: 200
+  register: registry_health
+  retries: 15
+  delay: 2
+  until: registry_health.status == 200
+
+
+# ==========================================
+# 7. DISPLAY RESULT
+# ==========================================
+
+- name: Display registry information
+  ansible.builtin.debug:
+    msg:
+      - "Docker Registry successfully deployed."
+      - "Registry address: {{ registry_address }}"
+      - "Persistent storage: {{ registry_data_directory }}"

@@ -1,0 +1,8 @@
+---
+- name: Deploy private Docker Registry on Swarm manager
+  hosts: manager
+  become: true
+  gather_facts: true
+
+  roles:
+    - registry
