@@ -1,0 +1,8 @@
+---
+- name: Install and configure Docker on all Swarm nodes
+  hosts: swarm
+  become: true
+  gather_facts: true
+
+  roles:
+    - docker

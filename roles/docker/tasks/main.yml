@@ -1,0 +1,225 @@
+---
+# - name: DEBUG - Check Ubuntu mirror variable
+#   ansible.builtin.debug:
+#     msg: "Ubuntu mirror is {{ ubuntu_apt_mirror }}"
+
+# - name: DEBUG - Show all variables related to Ubuntu
+#   ansible.builtin.debug:
+#     var: ubuntu_apt_mirror
+# ==========================================
+# 1. UBUNTU APT MIRROR
+# ==========================================
+
+- name: Configure IUT Ubuntu mirror
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      deb {{ ubuntu_apt_mirror }} jammy main restricted universe multiverse
+      deb {{ ubuntu_apt_mirror }} jammy-updates main restricted universe multiverse
+      deb {{ ubuntu_apt_mirror }} jammy-security main restricted universe multiverse
+
+- name: Disable default Ubuntu deb822 sources if present
+  ansible.builtin.file:
+    path: /etc/apt/sources.list.d/ubuntu.sources
+    state: absent
+
+
+# ==========================================
+# 2. DNS CONFIGURATION
+# ==========================================
+
+- name: Create systemd-resolved configuration directory
+  ansible.builtin.file:
+    path: /etc/systemd/resolved.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Configure systemd-resolved DNS
+  ansible.builtin.copy:
+    dest: /etc/systemd/resolved.conf.d/swarm-dns.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Resolve]
+      DNS={{ dns_servers | join(' ') }}
+      Domains=~.
+      DNSSEC={{ dns_dnssec }}
+  notify: Restart systemd-resolved
+
+- name: Apply DNS configuration
+  ansible.builtin.meta: flush_handlers
+
+- name: Configure DNS on default network interface
+  ansible.builtin.command:
+    argv:
+      - resolvectl
+      - dns
+      - "{{ ansible_default_ipv4.interface }}"
+      - "{{ dns_servers[0] }}"
+      - "{{ dns_servers[1] }}"
+  changed_when: false
+
+- name: Configure DNS routing domain
+  ansible.builtin.command:
+    argv:
+      - resolvectl
+      - domain
+      - "{{ ansible_default_ipv4.interface }}"
+      - "~."
+  changed_when: false
+
+- name: Disable DNSSEC on default network interface
+  ansible.builtin.command:
+    argv:
+      - resolvectl
+      - dnssec
+      - "{{ ansible_default_ipv4.interface }}"
+      - "no"
+  changed_when: false
+
+- name: Flush DNS cache
+  ansible.builtin.command:
+    cmd: resolvectl flush-caches
+  changed_when: false
+
+
+# ==========================================
+# 3. UPDATE APT
+# ==========================================
+
+- name: Update APT package cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 0
+
+
+# ==========================================
+# 4. DOCKER PREREQUISITES
+# ==========================================
+
+- name: Install Docker repository prerequisites
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - gnupg
+    state: present
+
+- name: Create APT keyrings directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+
+# ==========================================
+# 5. DOCKER GPG KEY
+# ==========================================
+
+- name: Download Docker repository GPG key
+  ansible.builtin.get_url:
+    url: "{{ docker_apt_key_url }}"
+    dest: "{{ docker_repo_key_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+
+# ==========================================
+# 6. DOCKER REPOSITORY
+# ==========================================
+
+- name: Remove old Docker repository configuration
+  ansible.builtin.file:
+    path: /etc/apt/sources.list.d/docker.list
+    state: absent
+
+- name: Configure Docker repository mirror
+  ansible.builtin.copy:
+    dest: "{{ docker_repo_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: {{ docker_repo_url }}
+      Suites: {{ ubuntu_codename }}
+      Components: stable
+      Architectures: {{ docker_repo_architecture }}
+      Signed-By: {{ docker_repo_key_file }}
+
+
+# ==========================================
+# 7. INSTALL DOCKER ENGINE
+# ==========================================
+
+- name: Update APT with Docker repository
+  ansible.builtin.apt:
+    update_cache: true
+
+- name: Install Docker Engine and plugins
+  ansible.builtin.apt:
+    name: "{{ docker_packages }}"
+    state: present
+
+
+# ==========================================
+# 8. DOCKER DAEMON CONFIGURATION
+# ==========================================
+
+- name: Create Docker configuration directory
+  ansible.builtin.file:
+    path: "{{ docker_config_directory }}"
+    state: directory
+    mode: "0755"
+
+- name: Configure Docker daemon
+  ansible.builtin.copy:
+    content: "{{ docker_daemon_config | to_nice_json }}\n"
+    dest: "{{ docker_daemon_config_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart Docker
+
+
+# ==========================================
+# 9. START DOCKER
+# ==========================================
+
+- name: Enable and start Docker
+  ansible.builtin.systemd:
+    name: docker
+    enabled: true
+    state: started
+
+- name: Apply pending Docker configuration changes
+  ansible.builtin.meta: flush_handlers
+
+
+# ==========================================
+# 10. VERIFY DOCKER
+# ==========================================
+
+- name: Wait for Docker daemon
+  ansible.builtin.command:
+    cmd: docker info
+  register: docker_info
+  changed_when: false
+  retries: 10
+  delay: 3
+  until: docker_info.rc == 0
+
+- name: Get Docker version
+  ansible.builtin.command:
+    cmd: docker --version
+  register: docker_version
+  changed_when: false
+
+- name: Display Docker version
+  ansible.builtin.debug:
+    msg: "{{ docker_version.stdout }}"

@@ -1,0 +1,6 @@
+---
+docker_service_name: docker
+
+docker_config_directory: /etc/docker
+
+docker_daemon_config_file: /etc/docker/daemon.json
