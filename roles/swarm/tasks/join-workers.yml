@@ -1,0 +1,19 @@
+---
+- name: Check worker Swarm status
+  ansible.builtin.command:
+    cmd: docker info --format '{{ "{{" }}.Swarm.LocalNodeState{{ "}}" }}'
+  delegate_to: "{{ item }}"
+  loop: "{{ groups['workers'] }}"
+  register: worker_swarm_status
+  changed_when: false
+
+
+- name: Join workers to Swarm
+  ansible.builtin.command:
+    cmd: >
+      docker swarm join
+      --token {{ swarm_worker_token.stdout }}
+      {{ swarm_manager_ip }}:2377
+  delegate_to: "{{ item.item }}"
+  loop: "{{ worker_swarm_status.results }}"
+  when: item.stdout == "inactive"

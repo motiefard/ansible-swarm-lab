@@ -1,0 +1,42 @@
+---
+# ==========================================
+# 1. CHECK MANAGER SWARM STATUS
+# ==========================================
+
+- name: Check Docker Swarm status on manager
+  ansible.builtin.command:
+    cmd: docker info --format '{{ "{{" }}.Swarm.LocalNodeState{{ "}}" }}'
+  register: swarm_status
+  changed_when: false
+
+
+# ==========================================
+# 2. INITIALIZE SWARM MANAGER
+# ==========================================
+
+- name: Initialize Docker Swarm manager
+  ansible.builtin.command:
+    cmd: >
+      docker swarm init
+      --advertise-addr {{ swarm_advertise_addr }}
+      --listen-addr {{ swarm_listen_addr }}
+  when: swarm_status.stdout != "active"
+
+
+# ==========================================
+# 3. GET WORKER JOIN TOKEN
+# ==========================================
+
+- name: Get Swarm worker join token
+  ansible.builtin.command:
+    cmd: docker swarm join-token -q worker
+  register: swarm_worker_token
+  changed_when: false
+
+
+# ==========================================
+# 4. JOIN WORKERS
+# ==========================================
+
+- name: Join worker nodes to Docker Swarm
+  ansible.builtin.include_tasks: join-workers.yml

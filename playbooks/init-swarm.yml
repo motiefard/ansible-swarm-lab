@@ -1,0 +1,8 @@
+---
+- name: Initialize Docker Swarm cluster
+  hosts: manager
+  become: true
+  gather_facts: true
+
+  roles:
+    - swarm
