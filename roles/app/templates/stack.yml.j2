@@ -1,0 +1,47 @@
+version: "3.8"
+
+services:
+
+  nginx:
+    image: "{{ nginx_image }}"
+    ports:
+      - "8080:80"
+    networks:
+      - app-network
+    deploy:
+      replicas: {{ nginx_replicas }}
+      restart_policy:
+        condition: on-failure
+      update_config:
+        parallelism: 1
+        delay: 10s
+
+  flask:
+    image: "{{ flask_image }}"
+    environment:
+      REDIS_HOST: redis
+    networks:
+      - app-network
+    deploy:
+      replicas: {{ flask_replicas }}
+      restart_policy:
+        condition: on-failure
+
+  redis:
+    image: "{{ redis_image }}"
+    volumes:
+      - redis-data:/data
+    networks:
+      - app-network
+    command: redis-server --appendonly yes
+    deploy:
+      replicas: {{ redis_replicas }}
+      restart_policy:
+        condition: on-failure
+
+networks:
+  app-network:
+    driver: overlay
+
+volumes:
+  redis-data:
